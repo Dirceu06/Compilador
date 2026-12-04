@@ -6,6 +6,7 @@
  */
 
 #include <iostream>
+#include "Semantico.h"
 #include "Sintatico.h"
 
 /**
@@ -30,5 +31,6 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "Programa sintaticamente válido.\n";
-    return 0;
+    Semantico semantico;
+    return semantico.analisarArquivo(argv[1], std::cout);
 }
