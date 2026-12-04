@@ -1,11 +1,12 @@
 /**
- * compilador GYH - análise léxica, sintática e semântica
+ * entrega parcial ap2 - analisador sintatico
  *
  * dirceu morais da costa junior (2669455)
  * lucas henrique motta (2669730)
  */
 
 #include <iostream>
+#include "Semantico.h"
 #include "Sintatico.h"
 
 /**
@@ -30,12 +31,6 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "Programa sintaticamente válido.\n";
-    const auto& semantico = sintatico.analiseSemantica();
-    if (!semantico.valido()) {
-        semantico.imprimirErros(std::cout);
-        return 1;
-    }
-    std::cout << "Programa semanticamente válido.\n";
-    semantico.imprimirResultado(std::cout);
-    return 0;
+    Semantico semantico;
+    return semantico.analisarArquivo(argv[1], std::cout);
 }
