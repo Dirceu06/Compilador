@@ -1,15 +1,17 @@
 /**
- * @file main.cpp
- * 
- * @brief Entrega Parcial AP2 - Analisador Sintático
- * 
- * Dirceu Morais da Costa Júnior (2669455)
- * Lucas Henrique Motta			 (2669730)
+ * entrega parcial ap2 - analisador sintatico
+ *
+ * dirceu morais da costa junior (2669455)
+ * lucas henrique motta (2669730)
  */
 
 #include <iostream>
 #include "Sintatico.h"
 
+/**
+ * analisa o arquivo indicado na linha de comando
+ * retorna 0 para fonte valido, 1 para erro de analise e 2 para erro de uso ou abertura
+ */
 int main(int argc, char* argv[]) {
     if (argc != 2) {
         std::cerr << "Uso: " << argv[0] << " <arquivo.gyh>\n";
@@ -21,6 +23,7 @@ int main(int argc, char* argv[]) {
         return 2;
     }
 
+    // o analisador sintatico pede os tokens conforme avança pelo programa
     Sintatico sintatico(lexico);
     if (!sintatico.analisar()) {
         return 1;

@@ -48,12 +48,6 @@ public:
             if (palavraReservada && caractereDePalavra(arq.espiarProxCaracter())) {
                 return palavraInvalida();
             }
-            if (tipo == "PCReal") {
-                return erro(texto, "palavra-chave 'REAL' fora da tabela de tokens da AP2");
-            }
-            if (tipo == "NumReal") {
-                return erro(texto, "número '" + texto + "' invalido; a AP2 usa números inteiros");
-            }
             if (tipo == "Var" && texto.find('_') != string::npos) {
                 return palavraInvalida();
             }
