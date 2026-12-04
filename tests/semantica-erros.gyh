@@ -1,0 +1,12 @@
+:DEC
+contador:INT
+contador:REAL
+total:REAL
+:PROG
+contador := total + 1
+contador := 10 / (3 - 3)
+ausente := contador
+LER entrada
+IMPRIMIR saida
+SE condicao > 0 ENTAO IMPRIMIR contador
+total := parcela + 1

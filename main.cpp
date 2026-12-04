@@ -1,5 +1,5 @@
 /**
- * entrega parcial ap2 - analisador sintatico
+ * compilador GYH - análise léxica, sintática e semântica
  *
  * dirceu morais da costa junior (2669455)
  * lucas henrique motta (2669730)
@@ -30,5 +30,12 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "Programa sintaticamente válido.\n";
+    const auto& semantico = sintatico.analiseSemantica();
+    if (!semantico.valido()) {
+        semantico.imprimirErros(std::cout);
+        return 1;
+    }
+    std::cout << "Programa semanticamente válido.\n";
+    semantico.imprimirResultado(std::cout);
     return 0;
 }

@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include "Lexico.h"
+#include "Semantico.h"
 
 /** analisa a estrutura do programa por descida recursiva, com um token por vez */
 class Sintatico {
@@ -34,6 +35,8 @@ public:
         return valido;
     }
 
+    const Semantico& analiseSemantica() const { return semantico; }
+
 private:
     int larguraLinha = 8;
     int larguraColuna = 9;
@@ -43,10 +46,15 @@ private:
     struct FalhaSintatica {};
     // forma exigida pela gramatica para cada operando
     enum class Forma { Aritmetica, Condicao };
+    struct Expressao {
+        Forma forma;
+        Semantico::Expressao valor;
+    };
     // niveis de precedência em ordem crescente, com conjunção e disjunção no mesmo nivel
     enum Precedencia { SemOperador, Logica, Relacional, Aditiva, Multiplicativa };
 
     Lexico& lexico;
+    Semantico semantico;
     // token que orienta a proxima decisão do analisador, nulo no fim do arquivo
     std::unique_ptr<Token> atual;
     bool valido = true;
@@ -85,6 +93,13 @@ private:
         }
     }
 
+    /** preserva o lexema e a posição para a ação semântica da regra */
+    Token consumir() {
+        const Token token = *atual;
+        avancar();
+        return token;
+    }
+
     /** mostra a mensagem de erro na posição atual e marca a entrada como invalida */
     void diagnosticar(const char* categoria, const std::string& mensagem) {
         valido = false;
@@ -119,10 +134,12 @@ private:
     void programa() {
         exigir("Delim", "delimitador ':'");
         exigir("PCDec", "'DEC'");
+        semantico.emitir(0, ":DEC");
         listaDeclaracoes();
         exigir("Delim", "delimitador ':'");
         exigir("PCProg", "'PROG'");
-        listaComandos(false);
+        semantico.emitir(0, ":PROG");
+        listaComandos(false, 0);
     }
 
     /** identifica o fim do arquivo ou um possivel começo da seção de comandos */
@@ -149,16 +166,23 @@ private:
 
     /** reconhece o nome da variavel, os dois-pontos e o tipo inteiro ou real */
     void declaracao() {
-        exigir("Var", "variável");
+        if (!eh("Var")) {
+            falhar("variável");
+        }
+        const Token nome = consumir();
         if (eh("PCInt") || eh("PCReal")) {
             // se o tipo vier logo apos o nome, aponta o ':' ausente e aproveita o tipo
             diagnosticarEsperado("delimitador ':'");
         } else {
             exigir("Delim", "delimitador ':'");
         }
-        if (!aceitar("PCInt") && !aceitar("PCReal")) {
+        if (!eh("PCInt") && !eh("PCReal")) {
             falhar("'INT' ou 'REAL'");
         }
+        const Token tipo = consumir();
+        semantico.declarar(nome, tipo.tipo == "PCInt" ? Semantico::Tipo::Inteiro
+                                                     : Semantico::Tipo::Real);
+        semantico.emitir(0, nome.lexema + ":" + tipo.lexema);
     }
 
     /** verifica se o token atual pode ser o primeiro de um comando */
@@ -175,13 +199,13 @@ private:
     }
 
     /** reconhece pelo menos um comando e retoma a leitura se algum deles falhar */
-    void listaComandos(bool dentroDeBloco) {
+    void listaComandos(bool dentroDeBloco, std::size_t recuo) {
         if (fimDaListaDeComandos(dentroDeBloco)) {
             diagnosticarEsperado("ao menos um comando");
         }
         while (!fimDaListaDeComandos(dentroDeBloco)) {
             try {
-                comando();
+                comando(recuo);
             } catch (const FalhaSintatica&) {
                 // pula o trecho com erro e preserva o primeiro token do proximo comando
                 // o fechamento do bloco tambem fica para o chamador
@@ -198,8 +222,9 @@ private:
     }
 
     /** escolhe o tipo de comando pelo primeiro token e reconhece o restante da regra */
-    void comando() {
-        if (aceitar("Var")) {
+    void comando(std::size_t recuo) {
+        if (eh("Var")) {
+            const Token destino = consumir();
             if (igualIsolado()) {
                 // segue para a expressão como se tivesse encontrado ':=' e mantem o erro registrado
                 avancar();
@@ -207,45 +232,67 @@ private:
                 exigir("Atrib", "atribuição ':='");
             }
             // na atribuição, o mesmo limite aritmetico vale dentro dos parênteses
-            expressao(Aditiva, Aditiva);
+            const Expressao valor = expressao(Aditiva, Aditiva);
+            semantico.verificarAtribuicao(destino, valor.valor);
+            semantico.emitir(recuo, destino.lexema + " := " + valor.valor.traducao);
         } else if (aceitar("PCLer")) {
-            exigir("Var", "variável depois de 'LER'");
+            if (!eh("Var")) {
+                falhar("variável depois de 'LER'");
+            }
+            const Token nome = consumir();
+            semantico.consultar(nome);
+            semantico.emitir(recuo, "LER " + nome.lexema);
         } else if (aceitar("PCImprimir")) {
-            if (!aceitar("Var") && !aceitar("Cadeia")) {
+            if (!eh("Var") && !eh("Cadeia")) {
                 falhar("variável ou cadeia de caracteres depois de 'IMPRIMIR'");
             }
-        } else if (aceitar("PCSe")) {
-            condicao();
-            exigir("PCEntao", "'ENTAO'");
-            // reconhecer o corpo primeiro liga o ramo alternativo ao condicional mais interno
-            comando();
-            if (aceitar("PCSenao")) {
-                comando();
+            const Token argumento = consumir();
+            if (argumento.tipo == "Var") {
+                semantico.consultar(argumento);
+                semantico.emitir(recuo, "IMPRIMIR " + argumento.lexema);
+            } else {
+                semantico.emitir(recuo, "IMPRIMIR \"" + argumento.lexema + "\"");
             }
+        } else if (aceitar("PCSe")) {
+            const std::string teste = condicao();
+            exigir("PCEntao", "'ENTAO'");
+            semantico.emitir(recuo, "SE " + teste + " ENTAO");
+            // reconhecer o corpo primeiro liga o ramo alternativo ao condicional mais interno
+            comando(recuo + 1);
+            if (aceitar("PCSenao")) {
+                semantico.emitir(recuo, "SENAO");
+                comando(recuo + 1);
+            }
+            semantico.emitir(recuo, "FIM SE");
         } else if (aceitar("PCEnqto")) {
-            condicao();
+            const std::string teste = condicao();
+            semantico.emitir(recuo, "ENQTO " + teste);
             // a repetição exige um bloco completo logo depois da condição
-            bloco();
+            bloco(recuo);
         } else if (eh("PCIni")) {
             // deixa o token de abertura para a regra que reconhece o bloco
-            bloco();
+            bloco(recuo);
         } else {
             falhar("comando");
         }
     }
 
     /** reconhece a abertura do bloco, a lista de comandos e o fechamento obrigatorio */
-    void bloco() {
+    void bloco(std::size_t recuo) {
         exigir("PCIni", "'INI'");
-        listaComandos(true);
+        semantico.emitir(recuo, "INI");
+        listaComandos(true, recuo + 1);
         exigir("PCFim", "'FIM'");
+        semantico.emitir(recuo, "FIM");
     }
 
     /** reconhece uma comparação ou uma combinação de condições */
-    void condicao() {
-        if (expressao(Logica, Logica) != Forma::Condicao) {
+    std::string condicao() {
+        const Expressao teste = expressao(Logica, Logica);
+        if (teste.forma != Forma::Condicao) {
             falhar("operador relacional");
         }
+        return teste.valor.traducao;
     }
 
     /** devolve a precedência do operador atual ou indica a ausência de operador */
@@ -268,27 +315,33 @@ private:
     }
 
     /**
-     * agrupa os operadores por precedência e devolve a forma da expressão
+     * agrupa os operadores por precedência e sintetiza a forma, o tipo e a tradução
      * o primeiro limite controla o que esta chamada pode consumir
      * o segundo indica em que nivel recomeçar dentro dos parênteses
      */
-    Forma expressao(int minimo, int nivelDoGrupo) {
-        Forma esquerda = fator(nivelDoGrupo);
+    Expressao expressao(int minimo, int nivelDoGrupo) {
+        Expressao esquerda = fator(nivelDoGrupo);
         for (Precedencia nivel = precedencia(nivelDoGrupo); nivel >= minimo;
              nivel = precedencia(nivelDoGrupo)) {
             // operadores logicos ligam condições
             // comparações e operações aritmeticas usam operandos aritmeticos
             const Forma operando = nivel == Logica ? Forma::Condicao : Forma::Aritmetica;
-            exigirForma(esquerda, operando);
-            avancar();
+            exigirForma(esquerda.forma, operando);
+            const Token operador = consumir();
 
             // primeiro agrupa os operadores mais fortes à direita, como em 2 + (3 * 4)
             // os do mesmo nivel ficam para a proxima volta e são agrupados da esquerda para a direita
-            const Forma direita = expressao(nivel + 1, nivelDoGrupo);
-            exigirForma(direita, operando);
+            const Expressao direita = expressao(nivel + 1, nivelDoGrupo);
+            exigirForma(direita.forma, operando);
             // o resultado de uma comparação pode entrar numa operação logica
             // em x < y < z, a segunda comparação falha porque o lado esquerdo ficou sendo uma condição
-            esquerda = nivel <= Relacional ? Forma::Condicao : Forma::Aritmetica;
+            if (nivel <= Relacional) {
+                esquerda = {Forma::Condicao, {Semantico::Tipo::Desconhecido,
+                    "(" + esquerda.valor.traducao + " " + operador.lexema + " "
+                    + direita.valor.traducao + ")"}};
+            } else {
+                esquerda.valor = semantico.operacao(operador, esquerda.valor, direita.valor);
+            }
         }
         return esquerda;
     }
@@ -301,15 +354,19 @@ private:
     }
 
     /** reconhece uma variavel, um numero ou um grupo entre parênteses */
-    Forma fator(int nivelDoGrupo) {
-        if (aceitar("Var") || aceitar("NumInt") || aceitar("NumReal")) {
-            return Forma::Aritmetica;
+    Expressao fator(int nivelDoGrupo) {
+        if (eh("Var")) {
+            const Token nome = consumir();
+            return {Forma::Aritmetica, {semantico.consultar(nome), nome.lexema}};
+        }
+        if (eh("NumInt") || eh("NumReal")) {
+            return {Forma::Aritmetica, semantico.numero(consumir())};
         }
         if (aceitar("AbrePar")) {
             // dentro dos parênteses, volta ao limite do contexto em que a expressão começou
-            const Forma forma = expressao(nivelDoGrupo, nivelDoGrupo);
+            const Expressao grupo = expressao(nivelDoGrupo, nivelDoGrupo);
             exigir("FechaPar", "')'");
-            return forma;
+            return grupo;
         }
         falhar("variável, número ou expressão entre parênteses");
     }

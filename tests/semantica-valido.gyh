@@ -1,0 +1,15 @@
+:DEC
+total:REAL
+contador:INT
+:PROG
+contador := 2 + 3 * 4
+total := contador
+total := 1.5 + 2
+SE contador > 0 E (total > 1.5 OU contador == 14) ENTAO
+    IMPRIMIR total
+SENAO
+    IMPRIMIR "Sem resultado"
+ENQTO contador > 0
+INI
+    contador := contador - 1
+FIM
