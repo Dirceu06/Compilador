@@ -8,33 +8,47 @@
 
 using namespace std;
 
+/// Lê o fonte GYH caractere por caractere e produz tokens para o sintático.
 class Lexico {
 private:
     LeitorArquivo arq;
 
+    /// Verifica se o caractere pode integrar um trecho que deve ser lido como uma palavra.
     static bool caractereDePalavra(int c) {
+        // Inclui '_' para relatar o identificador inválido inteiro, como em x_1.
         return isalnum(c) || c == '_';
     }
 
 public:
+    /// Abre o arquivo-fonte no leitor utilizado pelo autômato.
     explicit Lexico(const string& arquivo) : arq(arquivo) {}
 
+    /// Indica se foi possível abrir o arquivo-fonte.
     bool arquivoAberto() const { return arq.aberto(); }
+
+    /// Obtém a linha da posição atual do leitor, inclusive ao chegar ao fim do arquivo.
     int numeroLinha() const { return arq.numeroLinha(); }
+
+    /// Obtém a coluna da posição atual do leitor, inclusive ao chegar ao fim do arquivo.
     int numeroColuna() const { return arq.numeroColuna(); }
 
+    /// Executa o autômato até produzir o próximo token.
+    /// @return Um Token alocado para o chamador, inclusive em caso de erro, ou nullptr no fim.
     Token* proximoToken() {
+        // Cada chamada começa no estado inicial e guarda a posição do novo lexema.
         int estado = 1;
         string lexema;
         int linha = arq.numeroLinha();
         int coluna = arq.numeroColuna();
 
+        // Monta um token de erro para o sintático relatar quando chegar a este trecho.
         auto erro = [&](const string& trecho, const string& mensagem) {
             Token* token = new Token(trecho, "ErroLexico", linha, coluna);
             token->erro = mensagem;
             return token;
         };
 
+        // Completa a palavra inválida e mantém o primeiro separador para a próxima leitura.
         auto palavraInvalida = [&]() {
             while (caractereDePalavra(arq.espiarProxCaracter())) {
                 lexema += static_cast<char>(arq.lerProxCaracter());
@@ -42,17 +56,13 @@ public:
             return erro(lexema, "palavra ou identificador invalido '" + lexema + "'");
         };
 
+        // Verifica se o lexema reconhecido pelo autômato pode virar um token válido da AP2.
         auto emitir = [&](const string& texto, const string& tipo) {
             const bool palavraReservada = tipo.compare(0, 2, "PC") == 0
                 || tipo == "OpBoolE" || tipo == "OpBoolOu";
+            // Se ainda houver caracteres de palavra, o prefixo reservado faz parte de um lexema maior.
             if (palavraReservada && caractereDePalavra(arq.espiarProxCaracter())) {
                 return palavraInvalida();
-            }
-            if (tipo == "PCReal") {
-                return erro(texto, "palavra-chave 'REAL' fora da tabela de tokens da AP2");
-            }
-            if (tipo == "NumReal") {
-                return erro(texto, "número '" + texto + "' invalido; a AP2 usa números inteiros");
             }
             if (tipo == "Var" && texto.find('_') != string::npos) {
                 return palavraInvalida();
@@ -64,7 +74,7 @@ public:
         while ((c = arq.lerProxCaracter()) != -1) {
             const auto ch = static_cast<unsigned char>(c);
 
-            // estado 1 inicial
+            // No estado inicial, registra o início do token e escolhe o caminho do autômato.
             if (estado == 1) {
                 linha = arq.numeroLinha();
                 coluna = arq.numeroColuna() - 1;
@@ -133,7 +143,8 @@ public:
                 return erro(string(1, ch), "caractere desconhecido '" + string(1, ch) + "'");
             }
 
-            // estado 2: leu <
+            // Após '<', usa o próximo caractere para distinguir '<' de '<='.
+            // Se ele pertencer ao próximo token, devolve-o ao leitor.
             if (estado == 2) {
                 if (ch == '=') {
                     return emitir("<=", "OpRelMenorIgual");
@@ -210,7 +221,7 @@ public:
                 }
             }
 
-            // estado 31: apos ponto decimal
+            // Após o ponto, reúne os dígitos da parte fracionária do número real.
             if (estado == 31) {
                 if (isdigit(ch)) {
                     lexema += ch;
@@ -519,7 +530,7 @@ public:
 
         } // fim while
 
-        // trata tokens pendentes ao atingir fim do arquivo
+        // Ao chegar ao fim do arquivo, emite o lexema que ainda estiver em reconhecimento.
         if (estado == 2)  { return emitir("<", "OpRelMenor"); }
         if (estado == 7)  { return emitir(">", "OpRelMaior"); }
         if (estado == 12) { return emitir(":", "Delim"); }
@@ -538,6 +549,7 @@ public:
         // 'SE' no EOF
         if (estado == 72) { return emitir(lexema, "PCSe"); }
 
+        // Alguns estados precisam de mais um caractere para concluir o token.
         if (estado == 5)  { return erro("=", "'=' isolado nao e um token valido"); }
         if (estado == 10) { return erro("!", "'!' isolado nao e um token valido"); }
         if (estado == 20) { return erro("\"" + lexema, "cadeia de caracteres nao fechada"); }
